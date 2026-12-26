@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>SightRead: Zero-Shot Humanoid Motion Tracking</title>
+<meta name="description" content="Whole-body model-predictive control that makes a humanoid copy human motion with no training, compared with reinforcement learning policies.">
+<meta property="og:title" content="SightRead: Zero-Shot Humanoid Motion Tracking"><meta property="og:description" content="Humanoid motion imitation by planning, with zero training."><meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <video class="herovid" src="media/hero.mp4" poster="media/hero.jpg" autoplay muted loop playsinline aria-label="Simulated Unitree G1 running, with the human reference drawn in green"></video>
+  <div class="herotext">
+    <h1>SightRead</h1>
+    <p class="tag">Zero-Shot Humanoid Motion Tracking</p>
+    <p class="lead">A humanoid that copies human motion by planning, with zero training.</p>
+    <p class="who">Sina Hazeghi, Dylan Kauffmann, Rahil Parikh<br><span>University of Pennsylvania</span></p>
+    <p class="btns"><a class="btn" href="#results">See results</a><span class="btn off">Code coming soon</span></p>
+  </div>
+  <p class="herocap">Simulated Unitree G1, planned by SightRead. <b>Green</b> is the human reference.</p>
+</header>
+
+<main>
+<section class="wrap why">
+  <h2>Generalize by simplifying the problem, not by adding data</h2>
+  <div class="cols">
+    <div><h3>Reinforcement learning</h3>
+      <p class="stat">Human motion <i>&rarr;</i> <b>~3 billion steps</b> <i>&rarr;</i> one clip learned</p>
+      <p>RL searches from scratch by trial and error. Each BeyondMimic<sup class="ref"><a href="#ref-bm" aria-label="Reference 1">1</a></sup> expert needs nearly 2 years of simulated practice to learn one clip.</p></div>
+    <div class="ours"><h3>SightRead</h3>
+      <p class="stat">Human motion <i>&rarr;</i> <b class="mpcword">0.6 s MPC</b> <i>&rarr;</i> new clip, no retraining</p>
+      <p>Human motion already gets us close. We start there and refine the next 0.6 seconds in MuJoCo<sup class="ref"><a href="#ref-mujoco" aria-label="Reference 2">2</a></sup>. No training, no GPU.</p></div>
+  </div>
+</section>
+
+<section class="wide">
+  <div class="wrap"><h2>Run, jump, walk, dance</h2><p class="sub">The human motion on the left has no physics. The robot on the right has to make it work.</p>
+  <div class="tabs" id="demoTabs" role="group" aria-label="Choose a motion"></div>
+  <video id="demo" class="demo" muted loop playsinline></video><p class="cap" id="demoCap"></p></div>
+</section>
+
+<section class="wrap" id="results">
+  <h2>40 of 42 runs succeed. The RL experts manage 25.</h2>
+  <p class="sub">Nine clips, tested clean, with pushes, and with a noisy reference. Every planner gets the same compute budget. The motions come from LAFAN1<sup class="ref"><a href="#ref-lafan" aria-label="Reference 12">12</a></sup> and real-world body tracking<sup class="ref"><a href="#ref-roshi" aria-label="Reference 14">14</a>,<a href="#ref-ego" aria-label="Reference 15">15</a></sup>.</p>
+  <div class="tabs" id="gridTabs" role="group" aria-label="Choose a test"></div>
+  <div class="scroll"><table class="grid"><thead id="gh"></thead><tbody id="gb"></tbody></table></div>
+  <p class="cap" id="gridCap"></p>
+</section>
+
+<section class="wide">
+  <div class="wrap"><h2>Change the problem and the planner adapts</h2>
+  <div class="tabs" id="pairTabs" role="group" aria-label="Choose a comparison"></div>
+  <p class="sub" id="pairText"></p>
+  <div class="pair">
+    <figure><video id="va" muted loop playsinline></video><figcaption><b class="mpc">SightRead</b><span id="ra"></span></figcaption></figure>
+    <figure><video id="vb" muted loop playsinline></video><figcaption><b class="rl">BeyondMimic</b><span id="rb"></span></figcaption></figure>
+  </div></div>
+</section>
+
+<section class="wrap cols push">
+  <div><h2>Harder shoves, still standing</h2><p>We push the pelvis in random directions about every 1.5 seconds. At 40 N·s, SightRead stays up in 75% of runs and BeyondMimic in 44%.</p><p class="cap">Unitree-retargeted clips, without a compute cap: 12 runs per push size for SightRead and 9 for BeyondMimic, which has no expert for the running clip.</p></div>
+  <svg id="push" viewBox="0 0 620 360" role="img" aria-label="Share of runs still standing against push size. SightRead falls from 100 to 75 percent, BeyondMimic from 67 to 44 percent."></svg>
+</section>
+
+<section class="navy">
+  <div class="wrap"><h2>Shooting beats collocation in every test</h2>
+  <p class="sub">With a good human reference, it pays to roll plans out through the real simulator. At equal compute, all three of our shooting planners beat our collocation-style planner, built on IDTO<sup class="ref"><a href="#ref-idto" aria-label="Reference 4">4</a></sup>, whether clean, pushed or noisy.</p>
+  <div class="versus">
+    <div><p class="big">40<small>/42</small></p><div class="dots" id="d1"></div><h3>Shooting: iLQR + sampling</h3><p>Every plan is a full physics rollout, so what the planner expects is what the robot can do.</p></div>
+    <div><p class="big dim">0<small>/42</small></p><div class="dots" id="d2"></div><h3>Collocation-style: IDTO</h3><p>Optimizes positions and infers the forces. It needs its own contact model, and only a few iterations fit in each replan.</p></div>
+  </div>
+  <div class="cols cheetah"><div class="gait"><div class="gaitvid"><video id="cheetah" src="media/cheetah.mp4" poster="media/cheetah.jpg" muted loop playsinline aria-label="Left: the reference, a quadruped whose body slides while its legs stay frozen. Right: the walking gait IDTO finds."></video><span>Reference: body slides, legs frozen</span><span>What IDTO does with it</span></div><svg id="gait" viewBox="0 0 640 118" role="img" aria-label="Which feet are on the ground over time. The feet take turns, forming a walking gait."></svg></div><div><h3>Where IDTO shines</h3><p>IDTO can find contact by itself. This mini cheetah<sup class="ref"><a href="#ref-cheetah" aria-label="Reference 11">11</a></sup> only gets a reference that slides its body along with frozen legs. The planner works out every step, and a gait appears. This is the IDTO authors' own quadruped example, run in Drake<sup class="ref"><a href="#ref-drake" aria-label="Reference 3">3</a></sup>, and the code we built our G1 version from.</p><p>Given unlimited compute, our G1 version also produces the smooth walk at the top of this page.</p></div></div>
+  </div>
+</section>
+
+<section class="wrap how">
+  <h2>How it works</h2>
+  <div class="cols">
+    <canvas id="samp" width="1100" height="560" role="img" aria-label="Animation: many candidate plans are simulated and the best one is kept"></canvas>
+    <ol>
+      <li><h3>Sample</h3><p>Try <i>N</i> variations of the current plan in parallel and keep the best<sup class="ref"><a href="#ref-ps" aria-label="Reference 5">5</a>,<a href="#ref-dial" aria-label="Reference 9">9</a></sup>. This helps it escape local minima, like falling, and makes it more robust.</p></li>
+      <li><h3>Refine</h3><p>Improve it with iLQR<sup class="ref"><a href="#ref-ilqr" aria-label="Reference 6">6</a>,<a href="#ref-tassa" aria-label="Reference 7">7</a>,<a href="#ref-zhang" aria-label="Reference 8">8</a></sup>, using gradients taken through MuJoCo. Footsteps emerge from the physics.</p></li>
+      <li><h3>Track</h3><p>Follow the plan with feedback every 2 ms, and plan again every 20 ms.</p></li>
+    </ol>
+  </div>
+  <div class="cols trade">
+    <svg id="trade" viewBox="0 0 620 380" role="img" aria-label="Sampling only: 6 of 6 pushed runs, 86 millimetre error. iLQR only: 0 of 6, 39 millimetres. Both: 5 of 6, 33 millimetres."></svg>
+    <div><h3>Why both?</h3><p>Sampling alone rarely falls, but tracks loosely. iLQR alone tracks closely, but falls when pushed. Together they do both.</p>
+    <details><summary>The optimization problem</summary><p class="eq">min<sub>u</sub> Σ<sub>k</sub> ‖x<sub>k</sub> − x<sub>k</sub><sup>ref</sup>‖²<sub>Q</sub> + ‖u<sub>k</sub> − q<sub>k</sub><sup>ref</sup>‖²<sub>R</sub><br>subject to x<sub>k+1</sub> = f<sub>MuJoCo</sub>(x<sub>k</sub>, u<sub>k</sub>)</p><p>Here x is the robot's full state and u is its 29 joint targets. We also penalize sudden control changes and the error at the end of the plan. Contact and friction live inside the simulator f.</p></details></div>
+  </div>
+</section>
+
+<section class="wide"><div class="wrap">
+  <h2>Next stop: real hardware</h2>
+  <ol class="road"><li><h3>Faster</h3><p>Move the planner to C++ or GPU and reach real time.</p></li><li><h3>Smoother</h3><p>Add jerk costs, smoother samples and a true cost-to-go, to match RL's motion quality.</p></li><li><h3>On the robot</h3><p>Bring SightRead to a physical Unitree G1.</p></li></ol>
+</div></section>
+
+<section class="wrap end">
+  <h2>Cite this project</h2>
+  <pre id="bib">@misc{sightread2026,
+  title  = {SightRead: Zero-Shot Humanoid Motion Tracking},
+  author = {Hazeghi, Sina and Kauffmann, Dylan and Parikh, Rahil},
+  year   = {2026},
+  note   = {University of Pennsylvania, MEAM 5170 project}
+}</pre><button id="copy" type="button">Copy BibTeX</button>
+  <h2 class="refh" id="references">Built on</h2><ol class="refs"><li id="ref-bm">Liao, Truong, Huang, Gao, Tevet, Sreenath, Liu. <a href="https://arxiv.org/abs/2508.08241">BeyondMimic: From Motion Tracking to Versatile Humanoid Control via Guided Diffusion</a>. arXiv, 2025.</li><li id="ref-mujoco">Todorov, Erez, Tassa. <a href="https://doi.org/10.1109/IROS.2012.6386109">MuJoCo: A Physics Engine for Model-Based Control</a>. IROS 2012.</li><li id="ref-drake">Tedrake and the Drake Development Team. <a href="https://drake.mit.edu">Drake: Model-Based Design and Verification for Robotics</a>. 2019.</li><li id="ref-idto">Kurtz, Castro, Önol, Lin. <a href="https://arxiv.org/abs/2309.01813">Inverse Dynamics Trajectory Optimization for Contact-Implicit Model Predictive Control</a>. IJRR 45(1), 2026.</li><li id="ref-ps">Howell, Gileadi, Tunyasuvunakool, Zakka, Erez, Tassa. <a href="https://arxiv.org/abs/2212.00541">Predictive Sampling: Real-time Behaviour Synthesis with MuJoCo</a>. arXiv, 2022.</li><li id="ref-ilqr">Li, Todorov. <a href="https://doi.org/10.5220/0001143902220229">Iterative Linear Quadratic Regulator Design for Nonlinear Biological Movement Systems</a>. ICINCO 2004.</li><li id="ref-tassa">Tassa, Erez, Todorov. <a href="https://doi.org/10.1109/IROS.2012.6386025">Synthesis and Stabilization of Complex Behaviors through Online Trajectory Optimization</a>. IROS 2012.</li><li id="ref-zhang">Zhang, Howell, Yi, Pan, Shi, Qu, Erez, Tassa, Manchester. <a href="https://arxiv.org/abs/2503.04613">Whole-Body Model-Predictive Control of Legged Robots with MuJoCo</a>. arXiv, 2025.</li><li id="ref-dial">Xue, Pan, Yi, Qu, Shi. <a href="https://arxiv.org/abs/2409.15610">Full-Order Sampling-Based MPC for Torque-Level Locomotion Control via Diffusion-Style Annealing</a>. ICRA 2025.</li><li id="ref-kim">Kim, Di Carlo, Katz, Bledt, Kim. <a href="https://arxiv.org/abs/1909.06586">Highly Dynamic Quadruped Locomotion via Whole-Body Impulse Control and Model Predictive Control</a>. arXiv, 2019.</li><li id="ref-cheetah">Katz, Di Carlo, Kim. <a href="https://doi.org/10.1109/ICRA.2019.8793865">Mini Cheetah: A Platform for Pushing the Limits of Dynamic Quadruped Control</a>. ICRA 2019.</li><li id="ref-lafan">Harvey, Yurick, Nowrouzezahrai, Pal. <a href="https://arxiv.org/abs/2102.04942">Robust Motion In-Betweening (LAFAN1 dataset)</a>. SIGGRAPH 2020.</li><li id="ref-gmr">Araujo, Ze, Xu, Wu, Liu. <a href="https://arxiv.org/abs/2510.02252">Retargeting Matters: General Motion Retargeting for Humanoid Motion Tracking</a>. arXiv, 2025.</li><li id="ref-roshi">Mao, Ng, Hu, Gehrig, Loquercio. <a href="https://arxiv.org/abs/2604.07331">RoSHI: A Versatile Robot-oriented Suit for Human Data In-the-Wild</a>. arXiv, 2026.</li><li id="ref-ego">Yi, Ye, Zheng, Li, Müller, Pavlakos, Ma, Malik, Kanazawa. <a href="https://arxiv.org/abs/2410.03665">Estimating Body and Hand Motion in an Ego-sensed World (EgoAllo)</a>. CVPR 2025.</li><li id="ref-menagerie">Zakka, Tassa, and MuJoCo Menagerie Contributors. <a href="https://github.com/google-deepmind/mujoco_menagerie">MuJoCo Menagerie: A Collection of High-Quality Simulation Models for MuJoCo</a>. 2022.</li></ol>
+  <div class="fine"><h3>Experiment details</h3>
+  <p>All results are in simulation. Success means no fall and a mean body error under 0.5 m. Benchmark planners were limited to about 150 ms per solve on 24 CPU threads, with the simulation paused while they solve. The policies run in about 0.1 ms. There are two seeds per clip and test. The noise test covers the three GMR clips.</p>
+  <p>SightRead in the benchmark means iLQR + sampling, with <i>N</i> = 128 samples. The fixed-schedule planner follows the predefined-contact approach of earlier legged MPC<sup class="ref"><a href="#ref-kim" aria-label="Reference 10">10</a></sup>. The G1 model comes from MuJoCo Menagerie<sup class="ref"><a href="#ref-menagerie" aria-label="Reference 16">16</a></sup>. </p>
+  <p><b>Mixed versions.</b> All SightRead videos, its noise test, and its clean and pushed pose errors use our newest version, which has softer joint servos with the same gains as BeyondMimic. The clean and pushed errors are from one seed. SightRead's clean and pushed success counts, the push-size chart, and the other planners' results come from an earlier version with stiffer servos. BeyondMimic has used its own gains throughout. We will replace everything with one full final run.</p>
+  <p>BeyondMimic results use <a href="https://huggingface.co/hooneyskywalker/humanoid-motion-tracking-policies">third-party, single-clip experts</a> trained on GMR-retargeted<sup class="ref"><a href="#ref-gmr" aria-label="Reference 13">13</a></sup> motion. Their authors trained each one for 30,000 iterations on 4,096 simulated robots. At BeyondMimic's default of 24 steps per robot per iteration, that is about 3 billion steps, or 1.9 years of motion at 50 steps per second. The other clips use <a href="https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset">Unitree's retargeting of LAFAN1</a>. Running has no matching expert, so we used one trained on another running clip. On the GMR clips they were trained for, the experts match our success rate, and their motion is smoother. For retargeting and simulator changes, the labels describe the run shown.</p></div>
+</section>
+</main>
+<script src="site.js"></script>
+</body></html>
