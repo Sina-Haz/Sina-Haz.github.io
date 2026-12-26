@@ -1,0 +1,114 @@
+# SightRead: Zero-Shot Humanoid Motion Tracking
+
+> Machine-oriented context file for the SightRead project page. Dense on purpose. Everything is simulation only. Numbers are labelled with the controller version and success rule they came from; do not mix them.
+
+STATUS 2026-12: research prototype, course project (University of Pennsylvania, MEAM 5170). Authors: Sina Hazeghi, Dylan Kauffmann, Rahil Parikh. Not peer reviewed. No hardware results. Not real time. Code not public yet. A full rerun with one frozen controller version is planned; current public numbers mix two versions (see VERSIONS).
+
+## ONE-PARAGRAPH SUMMARY
+Input: a human motion clip retargeted to a Unitree G1 humanoid (29 actuated joints, 33.3 kg). Output: joint commands that make a physically simulated G1 reproduce it. Method: online whole-body model-predictive control (MPC). Every 20 ms the planner takes the current state, tries N random variations of its current plan by rolling them out in MuJoCo, keeps the cheapest, improves it with one iLQR iteration through the same simulator, then tracks the result with time-varying feedback every 2 ms. No policy training, no GPU, no per-clip tuning (same cost weights for every motion), no contact schedule. Compared with BeyondMimic (RL experts, one policy per clip), it transfers better to noisy references, a different retargeting and unseen clips, while RL is about 1000x cheaper at run time, smoother, and as good or better on the clips it was trained on.
+
+## CORE IDEA
+RL trackers discover how to track by trial and error (about 3e9 sim steps per BeyondMimic expert: 30,000 iterations x 4,096 robots x 24 steps, about 1.9 years of motion at 50 Hz). Human motion is already a near-feasible initial guess, so SightRead starts there and only refines the next 0.6 s online. "Zero-shot" = a new clip is just a new input.
+
+## OPTIMAL CONTROL PROBLEM
+state x=(q,v): q in R^36 (pelvis xyz, pelvis quaternion wxyz, 29 joints), v in R^35 (pelvis linear velocity in world frame, angular velocity in pelvis frame, 29 joint rates).
+control u in R^29: joint position-servo targets, not torques. Motor torque limits enforced in sim.
+min over u_0..u_{N-1}: sum_k l_k(x_k,u_k,u_{k-1}) + l_N(x_N), s.t. x_{k+1}=f(x_k,u_k), f = one MuJoCo step including contact.
+Contact-implicit: which foot touches and when comes out of rolling out f; contacts are neither scheduled nor explicit decision variables.
+Costs are quadratics of the form 0.5*w*e^2; state error is in the tangent space (orientation as rotation vector).
+state weights: base_xy 100, base_z 300, base_ori 300, legs 20, waist 5, arms 5, base_vel 1, base_angvel 0.5, joint_vel 0.05.
+control weights: deviation of u from reference joint angle 0.5; rate |u_k-u_{k-1}|^2 100; consistency with previous plan 5*exp(-t_k/0.05 s). Terminal = 5x stage state weights (no learned or Riccati cost-to-go).
+Reference joint targets are read 30 ms ahead to offset servo lag.
+
+## ALGORITHM (per replan, every 20 ms)
+1 warm start: shift previous plan in time; fill the tail with reference joint angles.
+2 sample: N Gaussian perturbations, 5 knots linearly interpolated over the horizon, std 0.15 rad legs, 0.08 rad waist/arms; roll out in parallel in MuJoCo; keep the cheapest. The warm start is always a candidate, so sampling cannot raise the sampled objective.
+3 refine: iLQR. Finite-difference linearization through MuJoCo (parallel); wild contact-switch Jacobians are recomputed with a wider step or replaced by a neighbour's; Riccati backward pass on the state augmented with u_{k-1} (needed by the rate cost), Joseph-form value update; line search over 5 step sizes.
+4 track: u = u_plan + K_k (x - x_plan(t)) every 2 ms, plan state interpolated in time.
+Settings: plan step 10 ms, horizon 0.6 s (60 steps). Benchmark budget: 1 iteration, N=128. Uncapped setting: 2 iterations, N=64.
+Why both stages: sampling is a coarse global search (escapes local minima such as falling) but is imprecise; iLQR is precise but local.
+
+## EXPERIMENT SETUP
+Sim: MuJoCo 3.3.7, 2 ms step. Planner always plans in nominal MuJoCo, so MuJoCo tests have no model mismatch except when stated. Drake with hydroelastic contact is used for sim-to-sim tests (planner still MuJoCo).
+LATENCY IS NOT MODELLED: the simulation pauses while the planner solves.
+Compute: about 150 ms per solve allowed, 24 CPU threads. Median solve: SightRead ~130 ms, BeyondMimic ~0.1 ms. Replanning every 20 ms with ~130 ms solves means roughly 6.5x too slow for real time.
+Clips (9, each 6-8 s): walk, dance, jump from LAFAN1 in two retargetings (GMR and Unitree); one run (Unitree retargeting); two real-world walks captured with RoSHI/EgoAllo body tracking.
+Conditions: clean; pushed (30 N s on the pelvis = 300 N for 0.1 s, random horizontal direction, about every 1.5 s); noisy reference (0.1 rad white noise on every joint target, three GMR clips only, scored against the clean clip).
+Runs: 2 seeds per clip and condition: 18 clean + 18 pushed + 6 noisy = 42 per controller.
+Fall: pelvis below 0.5 m or tilt above 60 deg.
+Pose error: mean link position error after removing pelvis position, averaged until any fall. A controller that falls early can therefore look better on pose error; read it with success.
+
+## SUCCESS RULES (IMPORTANT)
+rule A, used on the web page: no fall AND time-averaged mean body error < 0.5 m.
+rule B, stricter: no fall AND mean body error never above 0.5 m at any instant.
+Same runs under both rules, stiff-servo SightRead (clean/pushed/noisy = total):
+SightRead:   A 18/18 + 16/18 + 6/6 = 40/42;  B 18/18 + 9/18 + 6/6 = 33/42
+BeyondMimic: A 12/18 + 13/18 + 0/6 = 25/42;  B 12/18 + 3/18 + 0/6 = 15/42
+The ranking is the same, but under pushes SightRead often stays up while being shoved more than 0.5 m off the path.
+Both controllers fail or pass per clip; BeyondMimic's failures are mostly on Unitree-retargeted dance/jump, the run (no matching expert) and all noisy runs.
+
+## MAIN RESULTS (150 ms budget, rule A, stiff-servo version)
+controller: clean | pushed | noisy
+SightRead (iLQR+sampling): 18/18 | 16/18 | 6/6
+BeyondMimic RL experts: 12/18 | 13/18 | 0/6
+Phase-free iLQR (own variant: the clip's phase is optimized, so it may run ahead or behind): 10/18 | 1/18 | 4/6
+Fixed contact schedule MPC (whole-body sampling+iLQR, contacts only allowed as in the clip): 7/18 | 4/18 | 3/6
+IDTO (collocation-style, inverse-dynamics trajectory optimization): 0/18 | 0/18 | 0/6
+Mean clean pose error, mm: SightRead 30, BeyondMimic 42, phase-free 44, fixed schedule 60, IDTO 72. On the three GMR clips alone SightRead and BeyondMimic are about equal (21/29/37 vs 20/31/27 mm walk/dance/jump).
+Push-size sweep (no compute cap, Unitree-retargeted clips, 12 SightRead and 9 BeyondMimic runs per size), share still standing at none/10/20/30/40 N s: SightRead 100/100/100/83/75 %, BeyondMimic 67/67/78/78/44 %.
+
+## WHERE EACH APPROACH WINS
+SightRead better: noisy reference (6/6 vs 0/6); a different retargeting of the same dance (poses about 3 cm apart; the RL dance expert falls every clean run); motions with no trained expert (running 2/2 vs 0/2, using an expert for another running clip); no training time.
+BeyondMimic better or equal: its own training clips and retargeting, clean and pushed (equal success, lower pose error under pushes); smoothness; run-time cost; it also generalized fine to both real-world walks (a tie or slight RL win).
+Caveat on the comparison: the experts are third-party simulation-only reproductions (Hugging Face hooneyskywalker/humanoid-motion-tracking-policies) run outside their training simulator, single-clip, not a generalist policy. Results say nothing about newer multi-motion RL trackers.
+
+## SHOOTING VS COLLOCATION
+SightRead rolls plans out through the same simulator that evaluates it, so every plan is dynamically consistent there. IDTO optimizes positions only, gets torques from inverse dynamics and contact from its own smooth compliant model, and satisfies underactuation only near convergence; few iterations fit per replan.
+Confounds: IDTO's contact model differs from the MuJoCo evaluation sim, it uses a coarser plan (50 ms steps, 1.0 s horizon), torque+PD actuation and no feedback gains. In Drake, whose contact is closer to its model, and without a compute cap, it completes walking and dancing. IDTO also discovers a gait for a mini cheetah from a reference that only slides the body (the IDTO authors' example). Conclusion is limited to: with a good human reference and a tight budget, shooting worked better here.
+
+## ABLATION: SAMPLING VS ILQR
+Stiff servos, MuJoCo, walk+jump, 3 push sets = 6 pushed runs each. Counts are "did not fall", not success.
+sampling only (192 samples, ~100 ms): 6/6 up, ~86 mm clean pose error, drifts up to ~0.9 m
+iLQR only (1 iteration, ~100 ms): 0/6 up, ~39 mm; also fell on the clean walk
+both (1 iteration + 128 samples, ~126 ms): 5/6 up, ~33 mm
+both at ~100 ms (16 samples): 1/6 up
+Caveats: tiny sample; "both" had a larger time budget. With soft servos the picture changes: iLQR alone fell 1/18 pushed in MuJoCo but 7/18 in Drake; with 32 samples 0/18 and 3/18; with 128 samples 1/18 and 5/18. So sampling's benefit now shows mainly under model mismatch and is not statistically settled.
+
+## VERSIONS
+v1 stiff: joint servos kp=500, critically damped, joint targets clamped to joint range. Source of: headline 40/42, clean and pushed success counts, push-size chart, ablation chart, other planners' numbers.
+v2 soft (newest): BeyondMimic's per-joint gains (kp about 14-99), joint targets not clamped (motor torque limits still on), same cost weights. Source of: all SightRead videos, noise test, clean and pushed pose errors in the results table (one seed for clean and pushed).
+Why v2: far less jitter (leg shake 0.68 -> 0.29 rad/s RMS on one walk) and closer to how real G1s are driven. Falls with sampling on are about equal (2/18 stiff vs 1/18 soft, pushed, MuJoCo).
+
+## ONGOING FINDINGS (PRELIMINARY, SOFT SERVOS)
+Control-cost scaling: penalties are on servo targets in radians, so softer servos make the same torque change look far more expensive. Scaling the control, rate and consistency weights by (kp/500)^2, with 64 default-size samples and the first knot unperturbed, on 3 GMR clips x 4 push seeds: MuJoCo rule B success 6/12 -> 11/12, median world error 192 -> 125 mm; Drake 2/12 -> 4/12, 216 -> 181 mm; falls unchanged (0 and 0; 4 and 4). Cost: median jerk ratio rises from ~4 to ~14 in MuJoCo and ~7 to ~18 in Drake. Keeping the rate weight unscaled keeps motion smooth but loses the accuracy gain. Not adopted yet.
+Bigger samples do not help: scaled to 25% of the torque limit, none beat the warm start in 30 post-push states (one walk), even on tracking cost alone; default-size samples beat it about 3% of the time. They were bad plans, not good plans rejected by the control cost.
+Pelvis-to-foot height cost: no average gain, dropped.
+Drake falls look like missed recovery steps: body fairly upright, sliding 1-2 m/s, no foot gets under it, motors mostly not saturated; detected about 1.0-1.2 s after the push.
+Chaos: contact dynamics amplify round-off, so 1e-15 changes to the input can visibly change a run. Small differences between single runs mean nothing.
+
+## STRENGTHS
+no training, no GPU; new clip = new input; one set of weights for walk, run, jump, dance; tolerant of noisy references; feet and contact timing not prescribed; plans are inspectable and costs editable; keeps working when the evaluation simulator changes (Drake), though with more falls under pushes.
+
+## WEAKNESSES
+not real time (~130 ms per solve, 24 threads, Python/NumPy); latency ignored; simulation only; full state assumed known, no state estimation or sensor noise tested; needs an accurate model and reference for the whole horizon; jerkier than RL and than the reference; short 0.6 s horizon with a simple terminal cost; can drift off the path after pushes; few seeds per cell; flat ground only, no objects or hand contact; clips are 6-8 s.
+
+## ROADMAP
+faster (C++ or GPU, compiled backward pass, sampling and iLQR in parallel); smoother (jerk cost, smoother samples, real cost-to-go); torque-aware control costs; recovery-step candidates; one frozen version rerun across all controllers; then a physical G1.
+
+## FAQ
+Is it reinforcement learning? No. Nothing is learned.
+Does it run on a real robot? Not yet.
+Is it real time? No; the simulation waits for the planner.
+Does it beat RL? On transfer and reference noise in these tests, yes. On RL's own training clips, no: roughly equal success, RL smoother and far cheaper to run.
+Does it need contact labels? No.
+Can it use video? The input is any G1 motion clip; two benchmark walks come from real-world body tracking.
+What is new? The integration and the comparison. Predictive sampling, iLQR through MuJoCo and IDTO are prior work.
+
+## GLOSSARY
+MPC: replan repeatedly over a short horizon. iLQR: iterative linear-quadratic regulator, a second-order-like local trajectory optimizer. Retargeting: mapping human motion to robot joints. GMR: General Motion Retargeting. LAFAN1: human motion-capture dataset. MPJPE: mean link position error. Jerk ratio: robot joint jerk / clip joint jerk. Capture point: where a robot must step to stop.
+
+## BUILT ON
+BeyondMimic arXiv:2508.08241; MuJoCo IROS 2012; Drake drake.mit.edu; IDTO arXiv:2309.01813; Predictive Sampling arXiv:2212.00541; iLQR Li & Todorov ICINCO 2004, Tassa et al. IROS 2012; whole-body MPC with MuJoCo arXiv:2503.04613; DIAL-MPC arXiv:2409.15610; GMR arXiv:2510.02252; LAFAN1 arXiv:2102.04942; RoSHI arXiv:2604.07331; EgoAllo arXiv:2410.03665; MuJoCo Menagerie.
+
+## CITE
+@misc{sightread2026, title={SightRead: Zero-Shot Humanoid Motion Tracking}, author={Hazeghi, Sina and Kauffmann, Dylan and Parikh, Rahil}, year={2026}, note={University of Pennsylvania, MEAM 5170 project}}
